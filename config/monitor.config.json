@@ -1,6 +1,6 @@
 {
   "hostLabel": "LPKV-MSI-LAPTOP",
-  "lhmDllPath": "C:\\Users\\ADM\\AppData\\Local\\Microsoft\\WinGet\\Packages\\LibreHardwareMonitor.LibreHardwareMonitor_Microsoft.Winget.Source_8wekyb3d8bbwe\\LibreHardwareMonitorLib.dll",
+  "lhmDllPath": "lib/lhm/LibreHardwareMonitorLib.dll",
   "enableNvidiaSmiFallback": true,
   "pollIntervalSeconds": 5,
   "repeatIntervalSeconds": 300,
