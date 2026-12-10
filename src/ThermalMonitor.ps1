@@ -159,55 +159,6 @@ function Test-TelegramTokenConfigured {
     return $true
 }
 
-function Resolve-SensorThreshold {
-    <#
-    .SYNOPSIS
-        Resolves effective alert/recovery thresholds and disabled state for a SensorReading.
-    #>
-    [CmdletBinding()]
-    [OutputType([pscustomobject])]
-    param(
-        [Parameter(Mandatory)]
-        [SensorReading]$Reading,
-
-        [Parameter(Mandatory)]
-        [MonitorConfig]$Config
-    )
-
-    $baseRule = switch ($Reading.Category) {
-        ([SensorCategory]::Cpu) { $Config.Thresholds.Cpu }
-        ([SensorCategory]::Gpu) { $Config.Thresholds.Gpu }
-        ([SensorCategory]::Storage) { $Config.Thresholds.Storage }
-        default { $Config.Thresholds.Other }
-    }
-
-    $alertThresholdC = $baseRule.AlertThresholdC
-    $recoveryThresholdC = $baseRule.RecoveryThresholdC
-    $disabled = $false
-
-    if ($null -ne $Config.SensorOverrides) {
-        foreach ($override in $Config.SensorOverrides) {
-            if ($Reading.SensorIdentifier -match $override.IdentifierPattern -or $Reading.SensorKey -match $override.IdentifierPattern) {
-                if ($null -ne $override.AlertThresholdC) {
-                    $alertThresholdC = [double]$override.AlertThresholdC
-                }
-                if ($null -ne $override.RecoveryThresholdC) {
-                    $recoveryThresholdC = [double]$override.RecoveryThresholdC
-                }
-                if ($override.Disabled) {
-                    $disabled = $true
-                }
-            }
-        }
-    }
-
-    return [pscustomobject]@{
-        AlertThresholdC    = $alertThresholdC
-        RecoveryThresholdC = $recoveryThresholdC
-        Disabled           = $disabled
-    }
-}
-
 function Initialize-DiagnosticAlertAction {
     <#
     .SYNOPSIS
@@ -279,10 +230,12 @@ switch ($parsedMode) {
                 $sortedReadings = $probe.Readings | Sort-Object -Property @{ Expression = 'Category'; Descending = $false }, @{ Expression = 'ValueC'; Descending = $true }
                 $rows = foreach ($reading in $sortedReadings) {
                     $threshold = Resolve-SensorThreshold -Reading $reading -Config $config
-                    $status = if ($threshold.Disabled) {
+                    $isDisabled = ($null -eq $threshold) -or [bool]$threshold.Disabled
+                    $alertThresholdDisplay = if ($null -ne $threshold) { [Math]::Round([double]$threshold.AlertThresholdC, 1) } else { [double]::NaN }
+                    $status = if ($isDisabled) {
                         'Disabled'
                     }
-                    elseif ($reading.ValueC -gt $threshold.AlertThresholdC) {
+                    elseif ($reading.ValueC -gt [double]$threshold.AlertThresholdC) {
                         'Alerting'
                     }
                     else {
@@ -294,7 +247,7 @@ switch ($parsedMode) {
                         Category         = $reading.Category.ToString()
                         SensorIdentifier = $reading.SensorIdentifier
                         ValueC           = [Math]::Round($reading.ValueC, 1)
-                        AlertThresholdC  = [Math]::Round($threshold.AlertThresholdC, 1)
+                        AlertThresholdC  = $alertThresholdDisplay
                         Status           = $status
                         Source           = $reading.Source
                     }
@@ -338,6 +291,7 @@ switch ($parsedMode) {
         $provider = $null
         $lastStateFlushAt = [datetimeoffset]::UtcNow
         $wasDegraded = $false
+        $diagnosticCooldownUntil = $null
         $lastDiagnosticsText = ''
 
         try {
@@ -352,6 +306,7 @@ switch ($parsedMode) {
                 $isDegraded = (-not $probe.IsAdministrator) -or (-not $hasCpuOrGpu)
 
                 $actionsToSend = [System.Collections.Generic.List[AlertAction]]::new()
+                $diagnosticPending = $false
 
                 if ($isDegraded) {
                     $reasons = [System.Collections.Generic.List[string]]::new()
@@ -366,10 +321,10 @@ switch ($parsedMode) {
                     }
                     $diagDetail = $reasons -join '; '
 
-                    if (-not $wasDegraded) {
+                    if (-not $wasDegraded -and ($null -eq $diagnosticCooldownUntil -or $now -ge $diagnosticCooldownUntil)) {
                         Write-MonitorLog -Level 'ERROR' -Message "Sensor probe degraded: $diagDetail" -LogPath $logPath -Config $config -Secrets $secrets
                         $actionsToSend.Add((Initialize-DiagnosticAlertAction -Config $config -Detail $diagDetail -Timestamp $now))
-                        $wasDegraded = $true
+                        $diagnosticPending = $true
                     }
                 }
                 else {
@@ -377,6 +332,7 @@ switch ($parsedMode) {
                         Write-MonitorLog -Level 'INFO' -Message 'Sensor probe recovered: CPU/GPU sensors and privileges healthy.' -LogPath $logPath -Config $config -Secrets $secrets
                         $wasDegraded = $false
                     }
+                    $diagnosticCooldownUntil = $null
 
                     if (@($probe.Diagnostics).Count -gt 0) {
                         $diagText = $probe.Diagnostics -join '; '
@@ -402,6 +358,10 @@ switch ($parsedMode) {
                 if ($actionsToSend.Count -gt 0) {
                     $sendResult = Send-TelegramAlertBatch -Actions $actionsToSend.ToArray() -Config $config -Secrets $secrets
                     if ($sendResult.Success) {
+                        if ($diagnosticPending) {
+                            $wasDegraded = $true
+                            $diagnosticCooldownUntil = $null
+                        }
                         $summary = ($actionsToSend | ForEach-Object { "$($_.EventType):$($_.SensorKey)=$($_.CurrentTempC)C" }) -join ', '
                         Write-MonitorLog -Level 'INFO' -Message "Delivered $($actionsToSend.Count) alert action(s) [$summary] (HTTP $($sendResult.StatusCode))." -LogPath $logPath -Config $config -Secrets $secrets
                     }
@@ -415,6 +375,10 @@ switch ($parsedMode) {
                             $config.PollIntervalSeconds
                         }
                         $cooldownUntil = $now.AddSeconds($retryDelaySeconds)
+
+                        if ($diagnosticPending) {
+                            $diagnosticCooldownUntil = $cooldownUntil
+                        }
 
                         foreach ($action in $actionsToSend) {
                             if ($action.EventType -in @([AlertEventType]::Alert, [AlertEventType]::Repeat)) {
