@@ -1,13 +1,13 @@
-# Agent Guidelines — `<PROJECT_NAME>` (MVP Fast-Track)
+# Agent Guidelines — ThermalMonitor (MVP Fast-Track)
 
 > Компактный канон для оркестратора Antigravity Swarm и всех воркеров.
 
 Primary branch: `main`. Контекст и скоуп: `MVP-BRIEF.md`.
 
 ## 1. Проект и словарь
-* **Цель:** `<1 предложение>`
-* **Стек и запуск:** `<стек>`, dev: `<команда>`, typecheck/lint: `<команда>`, smoke: `<команда>`
-* **Словарь терминов:** `<Термин 1>` = ..., `<Термин 2>` = ... (все воркеры используют единые имена сущностей).
+* **Цель:** Автономный фоновый агент на `pwsh` для `LPKV-MSI-LAPTOP`, который каждые 5 секунд считывает температуры через `LibreHardwareMonitorLib.dll` и отправляет батч-алерты/повторы/восстановления в Telegram топик `Alerts`.
+* **Стек и запуск:** PowerShell 7 (`pwsh` >= 7.4) + `LibreHardwareMonitorLib.dll` (`v0.9.6.0`) + Telegram Bot API + Windows Task Scheduler; dev: `pwsh -NoProfile -File .\src\ThermalMonitor.ps1 -Mode Once`, typecheck/lint: `pwsh -NoProfile -File .\scripts\check.ps1`, smoke: `Invoke-Pester .\tests\Smoke.Tests.ps1`.
+* **Словарь терминов:** `SensorReading` = валидированный замер температуры из `Sensors.ps1`; `SensorKey` = `"<HardwareIdentifier>|<SensorIdentifier>"`; `SensorCategory` = `Cpu | Gpu | Storage | Other`; `MonitorConfig` = конфигурация из `config/monitor.config.json`; `SensorState` = состояние датчика (`Normal | Alerting`, `PeakTempC`, `LastAlertAt`, `RecoveryStreak`) в `state/thermal-state.json` (`MonitorStateFile`); `AlertAction` = событие `Alert | Repeat | Recovery | Diagnostic` от `AlertEngine.ps1` для `TelegramNotifier.ps1`; `TelegramSendResult` = структурированный результат отправки без утечки токена.
 
 ## 2. Скорость без мусора (MVP-режим)
 * **Сначала рабочий код, тесты — на контракты:** НЕ используй строгий TDD и НЕ пиши юнит-тесты с кучей моков на приватные функции/хелперы. Обратная связь при разработке = `typecheck` + `lint` + реальный запуск.

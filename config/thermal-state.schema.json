@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.thermalmonitor/schemas/thermal-state.schema.json",
+  "title": "MonitorStateFile",
+  "description": "Atomic persistent state schema for ThermalMonitor (state/thermal-state.json).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "hostLabel",
+    "updatedAt",
+    "sensors"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "hostLabel": {
+      "type": "string",
+      "minLength": 1
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sensors": {
+      "type": "object",
+      "description": "Map of SensorKey ('<HardwareIdentifier>|<SensorIdentifier>') to SensorState.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sensorKey",
+          "displayName",
+          "category",
+          "phase",
+          "alertThresholdC",
+          "recoveryThresholdC",
+          "peakTempC",
+          "lastNotifiedPeakC",
+          "lastValueC",
+          "recoveryStreak"
+        ],
+        "properties": {
+          "sensorKey": {
+            "type": "string",
+            "minLength": 1
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Cpu",
+              "Gpu",
+              "Storage",
+              "Other"
+            ]
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "Normal",
+              "Alerting"
+            ]
+          },
+          "alertThresholdC": {
+            "type": "number"
+          },
+          "recoveryThresholdC": {
+            "type": "number"
+          },
+          "alertStartedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lastAlertAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "peakTempC": {
+            "type": "number"
+          },
+          "lastNotifiedPeakC": {
+            "type": "number"
+          },
+          "lastValueC": {
+            "type": "number"
+          },
+          "recoveryStreak": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "cooldownUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}

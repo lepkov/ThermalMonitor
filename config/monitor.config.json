@@ -1,0 +1,49 @@
+{
+  "hostLabel": "LPKV-MSI-LAPTOP",
+  "lhmDllPath": "C:\\Users\\ADM\\AppData\\Local\\Microsoft\\WinGet\\Packages\\LibreHardwareMonitor.LibreHardwareMonitor_Microsoft.Winget.Source_8wekyb3d8bbwe\\LibreHardwareMonitorLib.dll",
+  "enableNvidiaSmiFallback": true,
+  "pollIntervalSeconds": 5,
+  "repeatIntervalSeconds": 300,
+  "recoveryConsecutivePolls": 2,
+  "escalationStepC": 5.0,
+  "escalationCooldownSeconds": 60,
+  "minValidTempC": 0.0,
+  "maxValidTempC": 125.0,
+  "statePath": "state/thermal-state.json",
+  "stateFlushIntervalSeconds": 60,
+  "thresholds": {
+    "cpu": {
+      "alertThresholdC": 90.0,
+      "recoveryThresholdC": 85.0
+    },
+    "gpu": {
+      "alertThresholdC": 90.0,
+      "recoveryThresholdC": 85.0
+    },
+    "storage": {
+      "alertThresholdC": 75.0,
+      "recoveryThresholdC": 70.0
+    },
+    "other": {
+      "alertThresholdC": 90.0,
+      "recoveryThresholdC": 85.0
+    }
+  },
+  "excludeSensorPatterns": [
+    "Distance to TjMax",
+    "Resolution"
+  ],
+  "sensorOverrides": [],
+  "telegram": {
+    "apiBaseUrl": "https://api.telegram.org",
+    "chatId": "-1003567671011",
+    "threadId": 3526,
+    "timeoutSeconds": 10,
+    "maxRetries": 2
+  },
+  "logging": {
+    "logPath": "logs/thermal-monitor.log",
+    "maxFileSizeMb": 5,
+    "maxFiles": 3
+  }
+}
