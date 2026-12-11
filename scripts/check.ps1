@@ -40,6 +40,7 @@ $ErrorActionPreference = 'Stop'
 . .\src\Sensors.ps1
 . .\src\AlertEngine.ps1
 . .\src\TelegramNotifier.ps1
+. .\src\ConsoleTrayUI.ps1
 $null = Get-Command .\src\ThermalMonitor.ps1 -ErrorAction Stop
 $null = Get-Command .\scripts\Install-Task.ps1 -ErrorAction Stop
 $null = Get-Command .\scripts\Uninstall-Task.ps1 -ErrorAction Stop

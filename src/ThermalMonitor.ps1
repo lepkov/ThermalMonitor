@@ -1,4 +1,4 @@
-#Requires -Version 7.4
+﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
     ThermalMonitor CLI entrypoint for LPKV-MSI-LAPTOP.
@@ -11,7 +11,10 @@ param(
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string]$ConfigPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\monitor.config.json')
+    [string]$ConfigPath = (Join-Path (Split-Path $PSScriptRoot -Parent) 'config\monitor.config.json'),
+
+    [Parameter()]
+    [switch]$NoTray
 )
 
 Set-StrictMode -Version Latest
@@ -21,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Sensors.ps1')
 . (Join-Path $PSScriptRoot 'AlertEngine.ps1')
 . (Join-Path $PSScriptRoot 'TelegramNotifier.ps1')
+. (Join-Path $PSScriptRoot 'ConsoleTrayUI.ps1')
 
 function Resolve-MonitorPath {
     <#
@@ -289,6 +293,7 @@ switch ($parsedMode) {
         $statePath = Resolve-MonitorPath -Path $config.StatePath -RepoRoot $repoRoot -DefaultRelativePath 'state/thermal-state.json'
         $state = Import-AlertEngineState -StatePath $statePath -Config $config
         $provider = $null
+        $uiState = $null
         $lastStateFlushAt = [datetimeoffset]::UtcNow
         $wasDegraded = $false
         $diagnosticCooldownUntil = $null
@@ -296,9 +301,26 @@ switch ($parsedMode) {
 
         try {
             $provider = Initialize-SensorProvider -Config $config
-            Write-MonitorLog -Level 'INFO' -Message "ThermalMonitor Watch mode started (Host=$($config.HostLabel), PollInterval=$($config.PollIntervalSeconds)s)." -LogPath $logPath -Config $config -Secrets $secrets
+            $uiState = Initialize-ConsoleTrayUI -Config $config -LogPath $logPath -NoTray:$NoTray
+            Write-MonitorLog -Level 'INFO' -Message "ThermalMonitor v$($uiState.Version) Watch mode started (Host=$($config.HostLabel), PollInterval=$($config.PollIntervalSeconds)s)." -LogPath $logPath -Config $config -Secrets $secrets
 
-            while ($true) {
+            while (-not $uiState.ExitRequested) {
+                if ($uiState.TestAlertRequested) {
+                    $uiState.TestAlertRequested = $false
+                    $testRes = Send-TelegramTestAlert -Config $config -Secrets $secrets
+                    if ($testRes.Success) {
+                        $uiState.LastEventSummary = "Тестовое уведомление отправлено (HTTP $($testRes.StatusCode))"
+                        Write-MonitorLog -Level 'INFO' -Message "Tray menu test alert delivered (HTTP $($testRes.StatusCode))." -LogPath $logPath -Config $config -Secrets $secrets
+                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor' -Text 'Тестовое уведомление отправлено в Telegram.' -IconType 'Info'
+                    }
+                    else {
+                        $safeTestErr = Protect-TelegramToken -Text $testRes.ErrorMessage -BotToken $secrets.TelegramBotToken
+                        $uiState.LastEventSummary = "Ошибка теста Telegram (HTTP $($testRes.StatusCode))"
+                        Write-MonitorLog -Level 'ERROR' -Message "Tray menu test alert failed (HTTP $($testRes.StatusCode)): $safeTestErr" -LogPath $logPath -Config $config -Secrets $secrets
+                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor — Ошибка' -Text "Не удалось отправить тест (HTTP $($testRes.StatusCode))." -IconType 'Error'
+                    }
+                }
+
                 $now = [datetimeoffset]::UtcNow
                 $probe = Read-TemperatureSensorBatch -Provider $provider -Config $config
 
@@ -307,6 +329,7 @@ switch ($parsedMode) {
 
                 $actionsToSend = [System.Collections.Generic.List[AlertAction]]::new()
                 $diagnosticPending = $false
+                $diagDetail = ''
 
                 if ($isDegraded) {
                     $reasons = [System.Collections.Generic.List[string]]::new()
@@ -363,9 +386,11 @@ switch ($parsedMode) {
                             $diagnosticCooldownUntil = $null
                         }
                         $summary = ($actionsToSend | ForEach-Object { "$($_.EventType):$($_.SensorKey)=$($_.CurrentTempC)C" }) -join ', '
+                        $uiState.LastEventSummary = "Отправлено в Telegram ($($actionsToSend.Count)): $($now.ToString('HH:mm:ss'))"
                         Write-MonitorLog -Level 'INFO' -Message "Delivered $($actionsToSend.Count) alert action(s) [$summary] (HTTP $($sendResult.StatusCode))." -LogPath $logPath -Config $config -Secrets $secrets
                     }
                     else {
+                        $uiState.LastEventSummary = "Ошибка Telegram (HTTP $($sendResult.StatusCode))"
                         Write-MonitorLog -Level 'ERROR' -Message "Telegram batch delivery failed (HTTP $($sendResult.StatusCode)): $($sendResult.ErrorMessage)" -LogPath $logPath -Config $config -Secrets $secrets
 
                         $retryDelaySeconds = if ($null -ne $sendResult.RetryAfterSeconds -and $sendResult.RetryAfterSeconds -gt 0) {
@@ -403,7 +428,11 @@ switch ($parsedMode) {
                     $lastStateFlushAt = $now
                 }
 
-                Start-Sleep -Seconds $config.PollIntervalSeconds
+                Sync-ConsoleTrayUI -UiState $uiState -Probe $probe -Config $config -State $state -IsDegraded $isDegraded -DiagnosticDetail $diagDetail
+
+                if (-not (Wait-ConsoleTrayInterval -UiState $uiState -Seconds $config.PollIntervalSeconds)) {
+                    break
+                }
             }
         }
         catch {
@@ -414,6 +443,9 @@ switch ($parsedMode) {
             throw
         }
         finally {
+            if ($null -ne $uiState) {
+                Close-ConsoleTrayUI -UiState $uiState
+            }
             if ($null -ne $provider) {
                 try {
                     Close-SensorProvider -Provider $provider
