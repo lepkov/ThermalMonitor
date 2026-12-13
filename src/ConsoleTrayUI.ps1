@@ -5,7 +5,7 @@ if (-not ('MonitorConfig' -as [type])) {
     . (Join-Path $PSScriptRoot 'Contracts.ps1')
 }
 
-$script:ThermalMonitorVersion = '0.2.1'
+$script:ThermalMonitorVersion = '0.2.2'
 
 function Get-ThermalMonitorVersion {
     <#
@@ -140,13 +140,13 @@ function Disable-ConsoleCloseButton {
     }
 }
 
-function Set-ConsoleWindowVisible {
+function Invoke-ConsoleWindowVisibility {
     <#
     .SYNOPSIS
         Shows or hides the console window without detaching the process
         console (output keeps flowing to the hidden console).
     #>
-    [CmdletBinding(SupportsShouldProcess)]
+    [CmdletBinding()]
     [OutputType([bool])]
     param(
         [Parameter(Mandatory)]
@@ -161,17 +161,54 @@ function Set-ConsoleWindowVisible {
     }
     try {
         Initialize-ConsoleWindowHelper
-        if (-not $PSCmdlet.ShouldProcess("console window $Handle", "Set visible=$Visible")) {
-            return ([ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($Handle) -eq $Visible)
+        # SW_SHOWNORMAL (1), not SW_SHOW (5): a console created hidden via
+        # STARTUPINFO does not become visible on SW_SHOW alone. The first
+        # ShowWindow call on such a window can also lag, so retry briefly
+        # until the visibility flag actually flips.
+        $command = if ($Visible) { 1 } else { 0 }  # SW_SHOWNORMAL / SW_HIDE
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            [void][ThermalMonitor.ConsoleWindowHelper]::ShowWindow($Handle, $command)
+            if ([ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($Handle) -eq $Visible) {
+                return $true
+            }
+            Start-Sleep -Milliseconds 100
         }
-        $command = if ($Visible) { 5 } else { 0 }  # SW_SHOW / SW_HIDE
-        [void][ThermalMonitor.ConsoleWindowHelper]::ShowWindow($Handle, $command)
         return ([ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($Handle) -eq $Visible)
     }
     catch {
         Write-Verbose "Toggling console visibility failed: $($_.Exception.Message)"
         return $false
     }
+}
+
+function Show-ConsoleWindow {
+    <#
+    .SYNOPSIS
+        Shows this process console window (see Invoke-ConsoleWindowVisibility).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [IntPtr]$Handle
+    )
+
+    return (Invoke-ConsoleWindowVisibility -Handle $Handle -Visible $true)
+}
+
+function Hide-ConsoleWindow {
+    <#
+    .SYNOPSIS
+        Hides this process console window (see Invoke-ConsoleWindowVisibility).
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [IntPtr]$Handle
+    )
+
+    return (Invoke-ConsoleWindowVisibility -Handle $Handle -Visible $false)
 }
 
 function Initialize-TrayStatusIcon {
@@ -516,7 +553,13 @@ function Initialize-ConsoleTrayUI {
                 $toggleItemCopy = $consoleToggleItem
                 $consoleToggleItem.Add_Click({
                     $newVisible = -not $uiRef.ConsoleVisible
-                    if (Set-ConsoleWindowVisible -Handle $uiRef.ConsoleWindowHandle -Visible $newVisible) {
+                    $toggled = if ($newVisible) {
+                        Show-ConsoleWindow -Handle $uiRef.ConsoleWindowHandle
+                    }
+                    else {
+                        Hide-ConsoleWindow -Handle $uiRef.ConsoleWindowHandle
+                    }
+                    if ($toggled) {
                         $uiRef.ConsoleVisible = $newVisible
                         $toggleItemCopy.Text = if ($newVisible) { 'Скрыть окно консоли' } else { 'Показать окно консоли' }
                     }
