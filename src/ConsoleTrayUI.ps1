@@ -5,7 +5,7 @@ if (-not ('MonitorConfig' -as [type])) {
     . (Join-Path $PSScriptRoot 'Contracts.ps1')
 }
 
-$script:ThermalMonitorVersion = '0.2.0'
+$script:ThermalMonitorVersion = '0.2.1'
 
 function Get-ThermalMonitorVersion {
     <#
@@ -43,6 +43,135 @@ function Test-IsInteractiveSession {
     }
 
     return $true
+}
+
+function Initialize-ConsoleWindowHelper {
+    <#
+    .SYNOPSIS
+        Loads the Win32 console-window helper used to hide/show the console
+        and to remove its Close (X) system-menu item.
+    #>
+    [CmdletBinding()]
+    [OutputType([void])]
+    param()
+
+    if (-not ('ThermalMonitor.ConsoleWindowHelper' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+namespace ThermalMonitor {
+    public static class ConsoleWindowHelper {
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr GetConsoleWindow();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern IntPtr GetSystemMenu(IntPtr hWnd, bool bRevert);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool DeleteMenu(IntPtr hMenu, uint uPosition, uint uFlags);
+    }
+}
+'@ -ErrorAction Stop
+    }
+}
+
+function Get-ConsoleWindowHandle {
+    <#
+    .SYNOPSIS
+        Returns the HWND of this process console window, or IntPtr.Zero.
+    #>
+    [CmdletBinding()]
+    [OutputType([IntPtr])]
+    param()
+
+    try {
+        Initialize-ConsoleWindowHelper
+        return [ThermalMonitor.ConsoleWindowHelper]::GetConsoleWindow()
+    }
+    catch {
+        Write-Verbose "GetConsoleWindow failed: $($_.Exception.Message)"
+        return [IntPtr]::Zero
+    }
+}
+
+function Disable-ConsoleCloseButton {
+    <#
+    .SYNOPSIS
+        Removes the Close (X) item from the console window system menu.
+
+    .DESCRIPTION
+        Clicking X sends CTRL_CLOSE_EVENT, which terminates the process
+        after a short grace period no matter what a console handler
+        returns. With the item deleted, an accidental X click does nothing;
+        the tray menu (Выход) remains the way to stop the monitor.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [IntPtr]$Handle
+    )
+
+    if ($Handle -eq [IntPtr]::Zero) {
+        return $false
+    }
+    try {
+        Initialize-ConsoleWindowHelper
+        $systemMenu = [ThermalMonitor.ConsoleWindowHelper]::GetSystemMenu($Handle, $false)
+        if ($systemMenu -eq [IntPtr]::Zero) {
+            return $false
+        }
+        # SC_CLOSE = 0xF060, MF_BYCOMMAND = 0x0000.
+        return [ThermalMonitor.ConsoleWindowHelper]::DeleteMenu($systemMenu, 0xF060, 0x0000)
+    }
+    catch {
+        Write-Verbose "Disabling console Close button failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Set-ConsoleWindowVisible {
+    <#
+    .SYNOPSIS
+        Shows or hides the console window without detaching the process
+        console (output keeps flowing to the hidden console).
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [IntPtr]$Handle,
+
+        [Parameter(Mandatory)]
+        [bool]$Visible
+    )
+
+    if ($Handle -eq [IntPtr]::Zero) {
+        return $false
+    }
+    try {
+        Initialize-ConsoleWindowHelper
+        if (-not $PSCmdlet.ShouldProcess("console window $Handle", "Set visible=$Visible")) {
+            return ([ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($Handle) -eq $Visible)
+        }
+        $command = if ($Visible) { 5 } else { 0 }  # SW_SHOW / SW_HIDE
+        [void][ThermalMonitor.ConsoleWindowHelper]::ShowWindow($Handle, $command)
+        return ([ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($Handle) -eq $Visible)
+    }
+    catch {
+        Write-Verbose "Toggling console visibility failed: $($_.Exception.Message)"
+        return $false
+    }
 }
 
 function Initialize-TrayStatusIcon {
@@ -265,6 +394,26 @@ function Initialize-ConsoleTrayUI {
         ExitRequested      = $false
         TestAlertRequested = $false
         LastEventSummary   = 'Мониторинг активен'
+        ConsoleWindowHandle = [IntPtr]::Zero
+        ConsoleVisible     = $false
+        ConsoleToggleMenuItem = $null
+    }
+
+    # A visible console window owned by a tray app is an accident waiting to
+    # happen (X kills the process). Remove its Close item up front; when a
+    # tray exists the user gets Hide/Show console items instead. Hidden
+    # launches (-WindowStyle Hidden) keep working either way.
+    $consoleHandle = Get-ConsoleWindowHandle
+    if ($consoleHandle -ne [IntPtr]::Zero) {
+        $ui.ConsoleWindowHandle = $consoleHandle
+        try {
+            $ui.ConsoleVisible = [ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($consoleHandle)
+        }
+        catch {
+            Write-Verbose "IsWindowVisible failed: $($_.Exception.Message)"
+            $ui.ConsoleVisible = $false
+        }
+        [void](Disable-ConsoleCloseButton -Handle $consoleHandle)
     }
 
     if ($consoleInteractive) {
@@ -360,6 +509,21 @@ function Initialize-ConsoleTrayUI {
                 }
             }.GetNewClosure())
             [void]$menu.Items.Add($openLogItem)
+
+            if ($ui.ConsoleWindowHandle -ne [IntPtr]::Zero) {
+                $toggleText = if ($ui.ConsoleVisible) { 'Скрыть окно консоли' } else { 'Показать окно консоли' }
+                $consoleToggleItem = [System.Windows.Forms.ToolStripMenuItem]::new($toggleText)
+                $toggleItemCopy = $consoleToggleItem
+                $consoleToggleItem.Add_Click({
+                    $newVisible = -not $uiRef.ConsoleVisible
+                    if (Set-ConsoleWindowVisible -Handle $uiRef.ConsoleWindowHandle -Visible $newVisible) {
+                        $uiRef.ConsoleVisible = $newVisible
+                        $toggleItemCopy.Text = if ($newVisible) { 'Скрыть окно консоли' } else { 'Показать окно консоли' }
+                    }
+                }.GetNewClosure())
+                [void]$menu.Items.Add($consoleToggleItem)
+                $ui.ConsoleToggleMenuItem = $consoleToggleItem
+            }
 
             [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
 

@@ -3,9 +3,13 @@
 .SYNOPSIS
     Registers the ThermalMonitor-LPKV-MSI-LAPTOP scheduled task (RunLevel Highest).
 .DESCRIPTION
-    Configures a Windows Scheduled Task running under NT AUTHORITY\SYSTEM with
-    Highest run level so LibreHardwareMonitorLib.dll can access the Windows kernel
-    driver (MSR, SuperIO/EC, NVMe SMART) at both system startup and user logon.
+    Configures a Windows Scheduled Task for the current interactive user at
+    logon, with Highest run level so LibreHardwareMonitorLib.dll can access
+    the Windows kernel driver (MSR, SuperIO/EC, NVMe SMART). The task launches
+    pwsh with -WindowStyle Hidden, so no console window is owned by the app;
+    the tray icon lives in the interactive session (a SYSTEM/session-0 task
+    cannot show one). Close-button safety for visible consoles is handled
+    in src\ConsoleTrayUI.ps1.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -40,9 +44,8 @@ function Resolve-PwshExecutablePath {
     [OutputType([string])]
     param()
 
-    # Prefer a system-wide PowerShell 7 MSI install when present because
-    # NT AUTHORITY\SYSTEM cannot reliably execute per-user Store AppExecutionAlias
-    # reparse points under %LOCALAPPDATA%\Microsoft\WindowsApps\.
+    # Prefer a system-wide PowerShell 7 MSI install when present; otherwise
+    # resolve the pwsh executable for the interactive user task.
     $programFilesPwsh = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
     if (Test-Path -LiteralPath $programFilesPwsh -PathType Leaf) {
         return $programFilesPwsh
@@ -93,18 +96,18 @@ $action = New-ScheduledTaskAction `
     -Argument $argumentList `
     -WorkingDirectory $repoRoot
 
+$currentUserId = "$env:USERDOMAIN\$env:USERNAME"
 $triggers = @(
-    (New-ScheduledTaskTrigger -AtStartup),
-    (New-ScheduledTaskTrigger -AtLogOn)
+    (New-ScheduledTaskTrigger -AtLogOn -User $currentUserId)
 )
 
-# Use NT AUTHORITY\SYSTEM (ServiceAccount, RunLevel Highest) so the task can start
-# at boot before interactive logon (AtStartup) and on user logon (AtLogOn) without
-# stored credentials, while retaining full access to the LHM kernel driver, .env,
-# and local WinGet LibreHardwareMonitorLib.dll path.
+# Interactive user principal with Highest run level: elevated access to the
+# LHM kernel driver, .env and the local WinGet LibreHardwareMonitorLib.dll
+# path, in the session where the tray icon can actually be seen. An
+# AtStartup/SYSTEM task would run in session 0 with no visible tray.
 $principal = New-ScheduledTaskPrincipal `
-    -UserId 'NT AUTHORITY\SYSTEM' `
-    -LogonType ServiceAccount `
+    -UserId $currentUserId `
+    -LogonType Interactive `
     -RunLevel Highest
 
 $settings = New-ScheduledTaskSettingsSet `
@@ -135,8 +138,8 @@ if ($PSCmdlet.ShouldProcess($targetDescription, 'Register elevated Windows Sched
         -Trigger $triggers `
         -Principal $principal `
         -Settings $settings `
-        -Description 'Autonomous LibreHardwareMonitor thermal monitoring and Telegram alerting for LPKV-MSI-LAPTOP.' `
+        -Description 'Autonomous LibreHardwareMonitor thermal monitoring and Telegram alerting for LPKV-MSI-LAPTOP (interactive logon, hidden window).' `
         -Force
 
-    Write-Output "Scheduled task '$TaskName' registered successfully (Principal: NT AUTHORITY\SYSTEM, RunLevel: Highest, Pwsh: $pwshPath)."
+    Write-Output "Scheduled task '$TaskName' registered successfully (Principal: $currentUserId, RunLevel: Highest, Trigger: AtLogOn, Pwsh: $pwshPath)."
 }
