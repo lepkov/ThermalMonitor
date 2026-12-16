@@ -1,7 +1,7 @@
 ﻿#Requires -Version 7.4
 <#
 .SYNOPSIS
-    ThermalMonitor CLI entrypoint for LPKV-MSI-LAPTOP.
+    ThermalMonitor CLI entrypoint.
 #>
 [CmdletBinding()]
 param(

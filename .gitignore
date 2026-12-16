@@ -18,3 +18,10 @@ node_modules/
 .venv/
 dist/
 .worktrees/
+
+# Agent and development notes
+AGENTS.md
+MVP-BRIEF.md
+quickstart.md
+REQUIREMENTS.md
+docs/

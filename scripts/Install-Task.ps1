@@ -1,7 +1,7 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Registers the ThermalMonitor-LPKV-MSI-LAPTOP scheduled task (RunLevel Highest).
+    Registers the ThermalMonitor scheduled task (RunLevel Highest).
 .DESCRIPTION
     Configures a Windows Scheduled Task for the current interactive user at
     logon, with Highest run level so LibreHardwareMonitorLib.dll can access
@@ -15,7 +15,7 @@
 param(
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string]$TaskName = 'ThermalMonitor-LPKV-MSI-LAPTOP',
+    [string]$TaskName = 'ThermalMonitor',
 
     [Parameter()]
     [ValidateNotNullOrEmpty()]
@@ -138,7 +138,7 @@ if ($PSCmdlet.ShouldProcess($targetDescription, 'Register elevated Windows Sched
         -Trigger $triggers `
         -Principal $principal `
         -Settings $settings `
-        -Description 'Autonomous LibreHardwareMonitor thermal monitoring and Telegram alerting for LPKV-MSI-LAPTOP (interactive logon, hidden window).' `
+        -Description 'Autonomous LibreHardwareMonitor thermal monitoring and Telegram alerting (interactive logon, hidden window).' `
         -Force
 
     Write-Output "Scheduled task '$TaskName' registered successfully (Principal: $currentUserId, RunLevel: Highest, Trigger: AtLogOn, Pwsh: $pwshPath)."

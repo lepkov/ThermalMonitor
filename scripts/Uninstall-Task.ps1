@@ -1,13 +1,13 @@
 #Requires -Version 7.4
 <#
 .SYNOPSIS
-    Unregisters the ThermalMonitor-LPKV-MSI-LAPTOP scheduled task.
+    Unregisters the ThermalMonitor scheduled task.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [Parameter()]
     [ValidateNotNullOrEmpty()]
-    [string]$TaskName = 'ThermalMonitor-LPKV-MSI-LAPTOP'
+    [string]$TaskName = 'ThermalMonitor'
 )
 
 Set-StrictMode -Version Latest

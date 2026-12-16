@@ -1,5 +1,5 @@
 {
-  "hostLabel": "LPKV-MSI-LAPTOP",
+  "hostLabel": "MY-PC",
   "lhmDllPath": "lib/lhm/LibreHardwareMonitorLib.dll",
   "enableNvidiaSmiFallback": true,
   "pollIntervalSeconds": 5,
@@ -36,8 +36,8 @@
   "sensorOverrides": [],
   "telegram": {
     "apiBaseUrl": "https://api.telegram.org",
-    "chatId": "-1003567671011",
-    "threadId": 3526,
+    "chatId": "-1000000000000",
+    "threadId": 1,
     "timeoutSeconds": 10,
     "maxRetries": 2
   },

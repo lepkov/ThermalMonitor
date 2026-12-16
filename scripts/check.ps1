@@ -45,8 +45,8 @@ $null = Get-Command .\src\ThermalMonitor.ps1 -ErrorAction Stop
 $null = Get-Command .\scripts\Install-Task.ps1 -ErrorAction Stop
 $null = Get-Command .\scripts\Uninstall-Task.ps1 -ErrorAction Stop
 $cfg = Import-MonitorConfig -Path .\config\monitor.config.json
-if ($cfg.HostLabel -ne 'LPKV-MSI-LAPTOP') {
-    throw "Unexpected HostLabel: $($cfg.HostLabel)"
+if ([string]::IsNullOrWhiteSpace($cfg.HostLabel)) {
+ throw 'HostLabel must be configured.'
 }
 '@
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($typecheckSnippet))
