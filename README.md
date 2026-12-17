@@ -1,5 +1,7 @@
 # ThermalMonitor
 
+[![CI](https://github.com/lepkov/ThermalMonitor/actions/workflows/ci.yml/badge.svg)](https://github.com/lepkov/ThermalMonitor/actions/workflows/ci.yml)
+
 A lightweight, **vibecoded** Windows temperature monitoring agent built for personal use. It polls hardware temperature sensors every few seconds, shows a live terminal dashboard with a color-coded system tray icon, and sends batched Telegram alerts when temperatures cross configurable thresholds.
 
 > This is an AI-assisted vibecoded personal gadget: a simple local watchdog, not a hosted SaaS or a production monitoring platform.
