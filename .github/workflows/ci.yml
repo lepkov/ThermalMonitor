@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -ErrorAction Stop
+
+      - name: AST parse, PSScriptAnalyzer lint, JSON validation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $psFiles = Get-ChildItem -Path @('src', 'scripts') -Filter '*.ps1' -Recurse -File
+          $parseFailures = @()
+          foreach ($file in $psFiles) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($err in $errors) {
+              $parseFailures += "$($file.FullName):$($err.Extent.StartLineNumber): $($err.Message)"
+            }
+          }
+          if ($parseFailures.Count -gt 0) {
+            $parseFailures | ForEach-Object { Write-Error $_ }
+            throw "AST parse failed with $($parseFailures.Count) error(s)."
+          }
+          Write-Output "AST parse passed ($($psFiles.Count) files)."
+
+          Import-Module PSScriptAnalyzer -ErrorAction Stop
+          $findings = @()
+          foreach ($dir in @('src', 'scripts')) {
+            $findings += Invoke-ScriptAnalyzer -Path $dir -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          }
+          if ($findings.Count -gt 0) {
+            $findings | Format-Table -Property Severity, RuleName, ScriptName, Line, Message -AutoSize | Out-String | Write-Output
+            throw "PSScriptAnalyzer reported $($findings.Count) finding(s)."
+          }
+          Write-Output "PSScriptAnalyzer passed (0 findings)."
+
+          Get-Content ./config/monitor.config.json -Raw | ConvertFrom-Json | Out-Null
+          Get-Content ./config/thermal-state.schema.json -Raw | ConvertFrom-Json | Out-Null
+          Write-Output "JSON config/schema validation passed."
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Pre-commit gate (secrets and runtime artifacts)
+        run: python scripts/pre-commit-gate.py --all

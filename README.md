@@ -152,6 +152,19 @@ Before publishing or sharing the repository, keep `.env`, `logs/`, and `state/` 
 - Use a dedicated Telegram bot and restrict it to the chat or topic you intend to notify.
 - This project is provided as a personal-use example; review thresholds and sensor behavior on your own hardware before relying on it.
 
+## How this was built
+
+This project was built AI-assisted (vibecoded) as a personal tool, but shipped with the same engineering gates I use in production work:
+
+- **Contract first** — sensor/alert contracts in `src/Contracts.ps1`, runtime config validated against `config/monitor.config.json` and `thermal-state.schema.json`.
+- **Lint as a gate** — `PSScriptAnalyzer` with `PSScriptAnalyzerSettings.psd1` (Error + Warning), currently 0 findings.
+- **Secret gate** — `scripts/pre-commit-gate.py` blocks `.env` files, runtime logs/state, private keys and token-shaped literals in tracked files.
+- **One local command** — `pwsh -File .\scripts\check.ps1` runs AST parse, contract/config typecheck, lint and the pre-commit gate (see "Development and verification").
+- **CI** — GitHub Actions runs the AST parse, PSScriptAnalyzer, JSON validation and the pre-commit gate on every push/PR (`.github/workflows/ci.yml`). The full contract typecheck stays a Windows-local step because the tool itself is Windows-only.
+- **Secrets by environment** — the Telegram token comes from `.env`/environment variables only, is redacted from logs, and `.env.example` contains placeholders.
+
+AI assistance was used for drafting and iteration; architecture decisions, thresholds, safety behavior and every merge were reviewed by a human. That is the deal of practical vibecoding: speed from the model, accountability from the engineer.
+
 ## License
 
-No license file is included yet. Add one before publishing publicly if you want others to reuse or redistribute the code.
+MIT — see [LICENSE](LICENSE). Vendored third-party binaries in `lib/` remain under their own upstream licenses.
