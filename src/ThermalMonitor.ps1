@@ -309,15 +309,15 @@ switch ($parsedMode) {
                     $uiState.TestAlertRequested = $false
                     $testRes = Send-TelegramTestAlert -Config $config -Secrets $secrets
                     if ($testRes.Success) {
-                        $uiState.LastEventSummary = "Тестовое уведомление отправлено (HTTP $($testRes.StatusCode))"
+                        $uiState.LastEventSummary = "Test notification sent (HTTP $($testRes.StatusCode))"
                         Write-MonitorLog -Level 'INFO' -Message "Tray menu test alert delivered (HTTP $($testRes.StatusCode))." -LogPath $logPath -Config $config -Secrets $secrets
-                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor' -Text 'Тестовое уведомление отправлено в Telegram.' -IconType 'Info'
+                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor' -Text 'Test notification sent to Telegram.' -IconType 'Info'
                     }
                     else {
                         $safeTestErr = Protect-TelegramToken -Text $testRes.ErrorMessage -BotToken $secrets.TelegramBotToken
-                        $uiState.LastEventSummary = "Ошибка теста Telegram (HTTP $($testRes.StatusCode))"
+                        $uiState.LastEventSummary = "Telegram test error (HTTP $($testRes.StatusCode))"
                         Write-MonitorLog -Level 'ERROR' -Message "Tray menu test alert failed (HTTP $($testRes.StatusCode)): $safeTestErr" -LogPath $logPath -Config $config -Secrets $secrets
-                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor — Ошибка' -Text "Не удалось отправить тест (HTTP $($testRes.StatusCode))." -IconType 'Error'
+                        Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor — Error' -Text "Failed to send test (HTTP $($testRes.StatusCode))." -IconType 'Error'
                     }
                 }
 
@@ -386,11 +386,11 @@ switch ($parsedMode) {
                             $diagnosticCooldownUntil = $null
                         }
                         $summary = ($actionsToSend | ForEach-Object { "$($_.EventType):$($_.SensorKey)=$($_.CurrentTempC)C" }) -join ', '
-                        $uiState.LastEventSummary = "Отправлено в Telegram ($($actionsToSend.Count)): $($now.ToString('HH:mm:ss'))"
+                        $uiState.LastEventSummary = "Sent to Telegram ($($actionsToSend.Count)): $($now.ToString('HH:mm:ss'))"
                         Write-MonitorLog -Level 'INFO' -Message "Delivered $($actionsToSend.Count) alert action(s) [$summary] (HTTP $($sendResult.StatusCode))." -LogPath $logPath -Config $config -Secrets $secrets
                     }
                     else {
-                        $uiState.LastEventSummary = "Ошибка Telegram (HTTP $($sendResult.StatusCode))"
+                        $uiState.LastEventSummary = "Telegram error (HTTP $($sendResult.StatusCode))"
                         Write-MonitorLog -Level 'ERROR' -Message "Telegram batch delivery failed (HTTP $($sendResult.StatusCode)): $($sendResult.ErrorMessage)" -LogPath $logPath -Config $config -Secrets $secrets
 
                         $retryDelaySeconds = if ($null -ne $sendResult.RetryAfterSeconds -and $sendResult.RetryAfterSeconds -gt 0) {

@@ -116,19 +116,19 @@ function Format-AlertMessage {
                     $maxThreshold = $Config.Thresholds.Cpu.AlertThresholdC
                 }
                 $headerThreshold = Format-ThresholdNumber -Value $maxThreshold
-                $lines.Add("🔥 ${hostLabel}: ПЕРЕГРЕВ (> $headerThreshold °C)")
+                $lines.Add("🔥 ${hostLabel}: OVERHEAT (> $headerThreshold °C)")
 
                 foreach ($item in $sorted) {
                     $name = if ([string]::IsNullOrWhiteSpace($item.DisplayName)) { $item.SensorKey } else { $item.DisplayName }
                     $tempStr = $item.CurrentTempC.ToString('F1', $inv)
                     $threshStr = Format-ThresholdNumber -Value $item.ThresholdC
                     $peakStr = $item.PeakTempC.ToString('F1', $inv)
-                    $lines.Add("• ${name}: $tempStr °C (порог $threshStr °C, пик $peakStr °C)")
+                    $lines.Add("• ${name}: $tempStr °C (threshold $threshStr °C, peak $peakStr °C)")
                 }
             }
             ([AlertEventType]::Repeat) {
                 $sorted = @($group | Sort-Object -Property CurrentTempC -Descending)
-                $lines.Add("🔁 ${hostLabel}: ПЕРЕГРЕВ ПРОДОЛЖАЕТСЯ")
+                $lines.Add("🔁 ${hostLabel}: OVERHEAT PERSISTS")
 
                 $maxDuration = [timespan]::Zero
                 foreach ($item in $sorted) {
@@ -136,7 +136,7 @@ function Format-AlertMessage {
                     $tempStr = $item.CurrentTempC.ToString('F1', $inv)
                     $threshStr = Format-ThresholdNumber -Value $item.ThresholdC
                     $peakStr = $item.PeakTempC.ToString('F1', $inv)
-                    $lines.Add("• ${name}: $tempStr °C (порог $threshStr °C, пик $peakStr °C)")
+                    $lines.Add("• ${name}: $tempStr °C (threshold $threshStr °C, peak $peakStr °C)")
 
                     if ($item.Duration -gt $maxDuration) {
                         $maxDuration = $item.Duration
@@ -144,22 +144,22 @@ function Format-AlertMessage {
                 }
 
                 $durationStr = Format-DurationText -Duration $maxDuration
-                $lines.Add("Длительность: $durationStr")
+                $lines.Add("Duration: $durationStr")
             }
             ([AlertEventType]::Recovery) {
                 $sorted = @($group | Sort-Object -Property CurrentTempC -Descending)
-                $lines.Add("✅ ${hostLabel}: ТЕМПЕРАТУРА В НОРМЕ")
+                $lines.Add("✅ ${hostLabel}: TEMPERATURE NORMAL")
 
                 foreach ($item in $sorted) {
                     $name = if ([string]::IsNullOrWhiteSpace($item.DisplayName)) { $item.SensorKey } else { $item.DisplayName }
                     $tempStr = $item.CurrentTempC.ToString('F1', $inv)
                     $peakStr = $item.PeakTempC.ToString('F1', $inv)
                     $durationStr = Format-DurationText -Duration $item.Duration
-                    $lines.Add("• ${name}: $tempStr °C (пик был $peakStr °C, длительность $durationStr)")
+                    $lines.Add("• ${name}: $tempStr °C (peak was $peakStr °C, duration $durationStr)")
                 }
             }
             ([AlertEventType]::Diagnostic) {
-                $lines.Add("⚠️ ${hostLabel}: ДИАГНОСТИКА")
+                $lines.Add("⚠️ ${hostLabel}: DIAGNOSTICS")
 
                 foreach ($item in $group) {
                     $detail = if (-not [string]::IsNullOrWhiteSpace($item.DiagnosticDetail)) {
@@ -181,7 +181,7 @@ function Format-AlertMessage {
 
     $message = $sections -join "`n`n"
     if ($message.Length -gt 4096) {
-        $suffix = "`n... (сообщение обрезано)"
+        $suffix = "`n... (message truncated)"
         $message = $message.Substring(0, 4096 - $suffix.Length) + $suffix
     }
 
@@ -519,6 +519,6 @@ function Send-TelegramTestAlert {
     )
 
     $hostLabel = if ([string]::IsNullOrWhiteSpace($Config.HostLabel)) { 'UNKNOWN-HOST' } else { $Config.HostLabel }
-    $testMessage = "[TEST] ThermalMonitor on ${hostLabel}: тестовое уведомление в топик Alerts"
+    $testMessage = "[TEST] ThermalMonitor on ${hostLabel}: test notification to the Alerts topic"
     return Invoke-TelegramSendMessage -MessageText $testMessage -Config $Config -Secrets $Secrets
 }

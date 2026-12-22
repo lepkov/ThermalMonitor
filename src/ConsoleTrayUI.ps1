@@ -113,7 +113,7 @@ function Disable-ConsoleCloseButton {
         Clicking X sends CTRL_CLOSE_EVENT, which terminates the process
         after a short grace period no matter what a console handler
         returns. With the item deleted, an accidental X click does nothing;
-        the tray menu (Выход) remains the way to stop the monitor.
+        the tray menu (Exit) remains the way to stop the monitor.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -430,7 +430,7 @@ function Initialize-ConsoleTrayUI {
         CurrentTrayLevel   = ''
         ExitRequested      = $false
         TestAlertRequested = $false
-        LastEventSummary   = 'Мониторинг активен'
+        LastEventSummary   = 'Monitoring active'
         ConsoleWindowHandle = [IntPtr]::Zero
         ConsoleVisible     = $false
         ConsoleToggleMenuItem = $null
@@ -497,8 +497,8 @@ function Initialize-ConsoleTrayUI {
 
         $cpuAlert = [Math]::Round($Config.Thresholds.Cpu.AlertThresholdC, 0)
         $stoAlert = [Math]::Round($Config.Thresholds.Storage.AlertThresholdC, 0)
-        [Console]::Out.WriteLine("${bold}  ThermalMonitor v$version${reset} ${dim}| Хост: $($Config.HostLabel) | Опрос: $($Config.PollIntervalSeconds)с | Пороги: CPU/GPU >${cpuAlert}°C, SSD >${stoAlert}°C${reset}")
-        [Console]::Out.WriteLine("${amber}  Управление:${reset} ${dim}Ctrl+C или правый клик по иконке в трее -> Выход${reset}")
+        [Console]::Out.WriteLine("${bold}  ThermalMonitor v$version${reset} ${dim}| Host: $($Config.HostLabel) | Poll: $($Config.PollIntervalSeconds)s | Thresholds: CPU/GPU >${cpuAlert}°C, SSD >${stoAlert}°C${reset}")
+        [Console]::Out.WriteLine("${amber}  Controls:${reset} ${dim}Ctrl+C or right-click the tray icon -> Exit${reset}")
         [Console]::Out.WriteLine("${dim}  ──────────────────────────────────────────────────────────────────────────────${reset}")
 
         try {
@@ -525,13 +525,13 @@ function Initialize-ConsoleTrayUI {
             $headerItem.Enabled = $false
             [void]$menu.Items.Add($headerItem)
 
-            $statusItem = [System.Windows.Forms.ToolStripMenuItem]::new('Статус: запуск...')
+            $statusItem = [System.Windows.Forms.ToolStripMenuItem]::new('Status: starting...')
             $statusItem.Enabled = $false
             [void]$menu.Items.Add($statusItem)
 
             [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
 
-            $testItem = [System.Windows.Forms.ToolStripMenuItem]::new('Отправить тест в Telegram')
+            $testItem = [System.Windows.Forms.ToolStripMenuItem]::new('Send test to Telegram')
             $uiRef = $ui
             $testItem.Add_Click({
                 $uiRef.TestAlertRequested = $true
@@ -539,7 +539,7 @@ function Initialize-ConsoleTrayUI {
             [void]$menu.Items.Add($testItem)
 
             $logPathCopy = $LogPath
-            $openLogItem = [System.Windows.Forms.ToolStripMenuItem]::new('Открыть файл лога')
+            $openLogItem = [System.Windows.Forms.ToolStripMenuItem]::new('Open log file')
             $openLogItem.Add_Click({
                 if (Test-Path -LiteralPath $logPathCopy -PathType Leaf) {
                     Start-Process -FilePath 'notepad.exe' -ArgumentList "`"$logPathCopy`""
@@ -548,7 +548,7 @@ function Initialize-ConsoleTrayUI {
             [void]$menu.Items.Add($openLogItem)
 
             if ($ui.ConsoleWindowHandle -ne [IntPtr]::Zero) {
-                $toggleText = if ($ui.ConsoleVisible) { 'Скрыть окно консоли' } else { 'Показать окно консоли' }
+                $toggleText = if ($ui.ConsoleVisible) { 'Hide console window' } else { 'Show console window' }
                 $consoleToggleItem = [System.Windows.Forms.ToolStripMenuItem]::new($toggleText)
                 $toggleItemCopy = $consoleToggleItem
                 $consoleToggleItem.Add_Click({
@@ -561,7 +561,7 @@ function Initialize-ConsoleTrayUI {
                     }
                     if ($toggled) {
                         $uiRef.ConsoleVisible = $newVisible
-                        $toggleItemCopy.Text = if ($newVisible) { 'Скрыть окно консоли' } else { 'Показать окно консоли' }
+                        $toggleItemCopy.Text = if ($newVisible) { 'Hide console window' } else { 'Show console window' }
                     }
                 }.GetNewClosure())
                 [void]$menu.Items.Add($consoleToggleItem)
@@ -570,7 +570,7 @@ function Initialize-ConsoleTrayUI {
 
             [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
 
-            $exitItem = [System.Windows.Forms.ToolStripMenuItem]::new('Выход')
+            $exitItem = [System.Windows.Forms.ToolStripMenuItem]::new('Exit')
             $exitItem.Add_Click({
                 $uiRef.ExitRequested = $true
             }.GetNewClosure())
@@ -659,21 +659,21 @@ function Sync-ConsoleTrayUI {
             $UiState.CurrentTrayLevel = $level
         }
 
-        $levelRu = switch ($level) {
-            'Red'    { 'ПЕРЕГРЕВ' }
-            'Yellow' { 'ПОВЫШЕНА' }
-            default  { 'НОРМА' }
+        $levelText = switch ($level) {
+            'Red'    { 'OVERHEAT' }
+            'Yellow' { 'ELEVATED' }
+            default  { 'NORMAL' }
         }
 
         $tooltip = if ($null -ne $summary.HottestRow) {
             $hot = $summary.HottestRow
-            "ThermalMonitor [$levelRu] $($hot.ValueC)°C ($($hot.SensorName))"
+            "ThermalMonitor [$levelText] $($hot.ValueC)°C ($($hot.SensorName))"
         }
         elseif ($IsDegraded) {
-            "ThermalMonitor [$levelRu] Нет CPU/GPU датчиков"
+            "ThermalMonitor [$levelText] No CPU/GPU sensors"
         }
         else {
-            "ThermalMonitor [$levelRu] Датчиков: $($summary.SensorCount)"
+            "ThermalMonitor [$levelText] Sensors: $($summary.SensorCount)"
         }
 
         if ($tooltip.Length -gt 120) {
@@ -683,10 +683,10 @@ function Sync-ConsoleTrayUI {
 
         if ($null -ne $UiState.StatusMenuItem) {
             $menuText = if ($null -ne $summary.HottestRow) {
-                "Статус: $levelRu | Макс: $($summary.HottestRow.ValueC) °C ($($summary.HottestRow.SensorName))"
+                "Status: $levelText | Max: $($summary.HottestRow.ValueC) °C ($($summary.HottestRow.SensorName))"
             }
             else {
-                "Статус: $levelRu | Датчиков: $($summary.SensorCount)"
+                "Status: $levelText | Sensors: $($summary.SensorCount)"
             }
             $UiState.StatusMenuItem.Text = $menuText
         }
@@ -711,11 +711,11 @@ function Sync-ConsoleTrayUI {
         default  { $green }
     }
     $badgeText = switch ($level) {
-        'Red'    { 'ПЕРЕГРЕВ' }
-        'Yellow' { 'ВНИМАНИЕ' }
-        default  { 'НОРМА' }
+        'Red'    { 'OVERHEAT' }
+        'Yellow' { 'WARNING' }
+        default  { 'NORMAL' }
     }
-    $adminText = if ($Probe.IsAdministrator) { "${green}Admin OK${reset}" } else { "${yellow}Без прав Admin${reset}" }
+    $adminText = if ($Probe.IsAdministrator) { "${green}Admin OK${reset}" } else { "${yellow}No Admin rights${reset}" }
 
     $winWidth = 100
     try {
@@ -728,23 +728,23 @@ function Sync-ConsoleTrayUI {
     }
 
     $lines = [System.Collections.Generic.List[string]]::new()
-    $lines.Add("  ${bold}Состояние:${reset} ${badgeColor}[$badgeText]${reset}  ${dim}|${reset}  ${cyan}$($nowLocal.ToString('HH:mm:ss'))${reset}  ${dim}|  Аптайм: $uptimeText  |  Датчиков: $($summary.SensorCount)  |${reset}  $adminText")
+    $lines.Add("  ${bold}State:${reset} ${badgeColor}[$badgeText]${reset}  ${dim}|${reset}  ${cyan}$($nowLocal.ToString('HH:mm:ss'))${reset}  ${dim}|  Uptime: $uptimeText  |  Sensors: $($summary.SensorCount)  |${reset}  $adminText")
 
     if ($IsDegraded -and -not [string]::IsNullOrWhiteSpace($DiagnosticDetail)) {
         $clippedDiag = Format-FittedConsoleLine -Text $DiagnosticDetail -MaxLength ($winWidth - 18)
-        $lines.Add("  ${yellow}Диагностика:${reset} $clippedDiag")
+        $lines.Add("  ${yellow}Diagnostics:${reset} $clippedDiag")
     }
     else {
         $clippedEvent = Format-FittedConsoleLine -Text $UiState.LastEventSummary -MaxLength ($winWidth - 14)
-        $lines.Add("  ${dim}Событие:${reset} $clippedEvent")
+        $lines.Add("  ${dim}Event:${reset} $clippedEvent")
     }
 
     $lines.Add('')
-    $lines.Add(("  {0,-36} {1,-8} {2,8} {3,8} {4,8} {5,-10} {6}" -f 'Датчик', 'Тип', 'Тек.°C', 'Пик°C', 'Порог', 'Статус', 'Источник'))
+    $lines.Add(("  {0,-36} {1,-8} {2,8} {3,8} {4,8} {5,-10} {6}" -f 'Sensor', 'Type', 'Cur.°C', 'Peak°C', 'Limit', 'Status', 'Source'))
     $lines.Add("  ${dim}$('-' * [Math]::Min(96, $winWidth - 4))${reset}")
 
     if ($summary.Rows.Count -eq 0) {
-        $lines.Add("  ${yellow}Нет доступных валидных температурных датчиков.${reset}")
+        $lines.Add("  ${yellow}No valid temperature sensors available.${reset}")
     }
     else {
         foreach ($row in $summary.Rows) {
@@ -763,7 +763,7 @@ function Sync-ConsoleTrayUI {
     }
 
     $lines.Add('')
-    $lines.Add("  ${dim}Индикатор трея: ${green}● Норма${dim} | ${yellow}● Повышена (>=порог-10°C)${dim} | ${red}● Перегрев (>порог)${reset}")
+    $lines.Add("  ${dim}Tray indicator: ${green}● Normal${dim} | ${yellow}● Elevated (>=limit-10°C)${dim} | ${red}● Overheat (>limit)${reset}")
 
     try {
         $targetTop = [Math]::Max(0, [Math]::Min([int]$UiState.DashboardTopRow, [Console]::BufferHeight - 1))

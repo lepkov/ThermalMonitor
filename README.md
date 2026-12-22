@@ -123,7 +123,7 @@ pwsh -NoProfile -File .\scripts\Uninstall-Task.ps1
 4. When a sensor stays at or below its recovery threshold for `recoveryConsecutivePolls` polls, a recovery message is sent.
 5. Failed Telegram deliveries are retried with backoff, and the cooldown is recorded so a temporarily missed alert is not silently lost.
 
-> Telegram messages and some tray/UI labels are currently in Russian because the project was built for personal use and later prepared for publication.
+> Telegram messages and tray/UI labels are in English.
 
 ## Configuration notes
 
