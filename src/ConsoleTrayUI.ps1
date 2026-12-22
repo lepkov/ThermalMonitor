@@ -79,6 +79,10 @@ namespace ThermalMonitor {
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DeleteMenu(IntPtr hMenu, uint uPosition, uint uFlags);
+
+ [DllImport("user32.dll", SetLastError = true)]
+ [return: MarshalAs(UnmanagedType.Bool)]
+ public static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool bShow);
     }
 }
 '@ -ErrorAction Stop
@@ -442,6 +446,13 @@ function Initialize-ConsoleTrayUI {
     # launches (-WindowStyle Hidden) keep working either way.
     $consoleHandle = Get-ConsoleWindowHandle
     if ($consoleHandle -ne [IntPtr]::Zero) {
+ # SB_BOTH = 3; hide the scrollbar so the dashboard cannot be scrolled.
+ try {
+ [void][ThermalMonitor.ConsoleWindowHelper]::ShowScrollBar($consoleHandle, 3, $false)
+ }
+ catch {
+ Write-Verbose "ShowScrollBar failed: $($_.Exception.Message)"
+ }
         $ui.ConsoleWindowHandle = $consoleHandle
         try {
             $ui.ConsoleVisible = [ThermalMonitor.ConsoleWindowHelper]::IsWindowVisible($consoleHandle)
