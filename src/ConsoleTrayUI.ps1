@@ -5,7 +5,7 @@ if (-not ('MonitorConfig' -as [type])) {
     . (Join-Path $PSScriptRoot 'Contracts.ps1')
 }
 
-$script:ThermalMonitorVersion = '0.2.2'
+$script:ThermalMonitorVersion = '1.0.0'
 
 function Get-ThermalMonitorVersion {
     <#
