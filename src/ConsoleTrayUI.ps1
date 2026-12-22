@@ -488,8 +488,7 @@ function Initialize-ConsoleTrayUI {
             "${cyan} |_   _| |__   ___ _ __ _ __ ___   __ _| |  \/  | ___  _ __ (_) |_ ___  _ __ ${reset}",
             "${cyan}   | | | '_ \ / _ \ '__| '_ `` _ \ / _`` | | |\/| |/ _ \| '_ \| | __/ _ \| '__|${reset}",
             "${cyan}   | | | | | |  __/ |  | | | | | | (_| | | |  | | (_) | | | | | || (_) | |   ${reset}",
-            "${cyan}   |_| |_| |_|\___|_|  |_| |_| |_|\__,_|_|_|  |_|\___/|_| |_|_|\__\___/|_|   ${reset}",
-            ""
+            "${cyan}   |_| |_| |_|\___|_|  |_| |_| |_|\__,_|_|_|  |_|\___/|_| |_|_|\__\___/|_|   ${reset}"
         )
         foreach ($line in $logoLines) {
             [Console]::Out.WriteLine($line)
@@ -619,6 +618,57 @@ function Format-FittedConsoleLine {
     return ($Text.Substring(0, $MaxLength - 1) + '…')
 }
 
+function Format-FittedAnsiConsoleLine {
+    <#
+    .SYNOPSIS
+    Clips an ANSI-colored line to MaxLength visible characters and resets styling.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Text,
+
+        [Parameter(Mandatory)]
+        [int]$MaxLength
+    )
+
+    if ($MaxLength -le 3 -or [string]::IsNullOrEmpty($Text)) {
+        return $Text
+    }
+
+    $ansiPattern = [regex]::new('\x1B\[[0-9;?]*[ -/]*[@-~]')
+    $plainText = $ansiPattern.Replace($Text, '')
+    if ($plainText.Length -le $MaxLength) {
+        return $Text
+    }
+
+    $limit = $MaxLength - 1
+    $builder = [System.Text.StringBuilder]::new()
+    $visible = 0
+    $index = 0
+    while ($index -lt $Text.Length -and $visible -lt $limit) {
+        if ($Text[$index] -eq [char]27 -and ($index + 1) -lt $Text.Length -and $Text[$index + 1] -eq '[') {
+            $end = $index + 2
+            while ($end -lt $Text.Length -and -not ($Text[$end] -ge [char]64 -and $Text[$end] -le [char]126)) {
+                $end++
+            }
+            if ($end -lt $Text.Length) {
+                [void]$builder.Append($Text.Substring($index, $end - $index + 1))
+                $index = $end + 1
+                continue
+            }
+        }
+        [void]$builder.Append($Text[$index])
+        $visible++
+        $index++
+    }
+    [void]$builder.Append('…')
+    [void]$builder.Append("$([char]27)[0m")
+    return $builder.ToString()
+}
+
 function Sync-ConsoleTrayUI {
     <#
     .SYNOPSIS
@@ -717,15 +767,22 @@ function Sync-ConsoleTrayUI {
     }
     $adminText = if ($Probe.IsAdministrator) { "${green}Admin OK${reset}" } else { "${yellow}No Admin rights${reset}" }
 
-    $winWidth = 100
+    $consoleWidth = 100
+    $consoleHeight = 30
     try {
-        if ([Console]::WindowWidth -gt 40) {
-            $winWidth = [Console]::WindowWidth
+        if ([Console]::WindowWidth -gt 0) {
+            $consoleWidth = [Console]::WindowWidth
+        }
+        if ([Console]::WindowHeight -gt 0) {
+            $consoleHeight = [Console]::WindowHeight
         }
     }
     catch {
-        $winWidth = 100
+        Write-Verbose "Unable to read console dimensions: $($_.Exception.Message)"
     }
+    $winWidth = if ($consoleWidth -gt 40) { $consoleWidth } else { 100 }
+    $availableRows = [Math]::Max(1, $consoleHeight - [Math]::Max(0, [int]$UiState.DashboardTopRow))
+    $maxSensorRows = [Math]::Max(0, $availableRows - 7)
 
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("  ${bold}State:${reset} ${badgeColor}[$badgeText]${reset}  ${dim}|${reset}  ${cyan}$($nowLocal.ToString('HH:mm:ss'))${reset}  ${dim}|  Uptime: $uptimeText  |  Sensors: $($summary.SensorCount)  |${reset}  $adminText")
@@ -743,36 +800,58 @@ function Sync-ConsoleTrayUI {
     $lines.Add(("  {0,-36} {1,-8} {2,8} {3,8} {4,8} {5,-10} {6}" -f 'Sensor', 'Type', 'Cur.°C', 'Peak°C', 'Limit', 'Status', 'Source'))
     $lines.Add("  ${dim}$('-' * [Math]::Min(96, $winWidth - 4))${reset}")
 
-    if ($summary.Rows.Count -eq 0) {
-        $lines.Add("  ${yellow}No valid temperature sensors available.${reset}")
+    $summaryRows = @($summary.Rows)
+    if ($summaryRows.Count -eq 0) {
+        if ($maxSensorRows -gt 0) {
+            $lines.Add(" ${yellow}No valid temperature sensors available.${reset}")
+        }
     }
     else {
-        foreach ($row in $summary.Rows) {
+        $visibleRowCount = [Math]::Min($summaryRows.Count, $maxSensorRows)
+        if ($summaryRows.Count -gt $maxSensorRows -and $maxSensorRows -gt 0) {
+            $visibleRowCount = $maxSensorRows - 1
+        }
+        for ($sensorIndex = 0; $sensorIndex -lt $visibleRowCount; $sensorIndex++) {
+            $row = $summaryRows[$sensorIndex]
             $rowColor = switch ($row.Level) {
-                'Red'      { $red }
-                'Yellow'   { $yellow }
+                'Red' { $red }
+                'Yellow' { $yellow }
                 'Disabled' { $dim }
-                default    { $green }
+                default { $green }
             }
             $nameDisplay = Format-FittedConsoleLine -Text $row.SensorName -MaxLength 35
-            $threshText = if ([double]::IsNaN($row.AlertThresholdC)) { '   -' } else { '{0,6:0.0}°' -f $row.AlertThresholdC }
-            $formatted = '  {0,-36} {1,-8} {2,7:0.0}° {3,7:0.0}° {4,8} {5,-10} {6}' -f `
+            $threshText = if ([double]::IsNaN($row.AlertThresholdC)) { ' -' } else { '{0,6:0.0}°' -f $row.AlertThresholdC }
+            $formatted = ' {0,-36} {1,-8} {2,7:0.0}° {3,7:0.0}° {4,8} {5,-10} {6}' -f `
                 $nameDisplay, $row.Category, $row.ValueC, $row.PeakC, $threshText, $row.Status, $row.Source
             $lines.Add("${rowColor}${formatted}${reset}")
+        }
+        $hiddenRowCount = $summaryRows.Count - $visibleRowCount
+        if ($hiddenRowCount -gt 0 -and $maxSensorRows -gt 0) {
+            $lines.Add(" ${dim}... +$hiddenRowCount more sensor(s) (window too short)${reset}")
         }
     }
 
     $lines.Add('')
     $lines.Add("  ${dim}Tray indicator: ${green}● Normal${dim} | ${yellow}● Elevated (>=limit-10°C)${dim} | ${red}● Overheat (>limit)${reset}")
 
+    while ($lines.Count -gt $availableRows) {
+        $lines.RemoveAt($lines.Count - 1)
+    }
+
     try {
-        $targetTop = [Math]::Max(0, [Math]::Min([int]$UiState.DashboardTopRow, [Console]::BufferHeight - 1))
-        [Console]::SetCursorPosition(0, $targetTop)
+        $bufferHeight = [Console]::BufferHeight
+        $bufferWidth = [Math]::Max(1, [Console]::BufferWidth)
+        $renderWidth = [Math]::Max(1, [Math]::Min($consoleWidth, $bufferWidth) - 1)
+        $targetTop = [Math]::Max(0, [Math]::Min([int]$UiState.DashboardTopRow, $bufferHeight - 1))
+        $availableRenderRows = [Math]::Min($lines.Count, [Math]::Max(0, $bufferHeight - $targetTop))
         $clearLine = "$esc[K"
-        foreach ($line in $lines) {
-            [Console]::Out.WriteLine("$line$clearLine")
+        for ($renderIndex = 0; $renderIndex -lt $availableRenderRows; $renderIndex++) {
+            $rowNumber = $targetTop + $renderIndex
+            $lineText = Format-FittedAnsiConsoleLine -Text $lines[$renderIndex] -MaxLength $renderWidth
+            [Console]::SetCursorPosition(0, $rowNumber)
+            [Console]::Out.Write("$lineText$clearLine")
         }
-        [Console]::Out.Write("$esc[J")
+        [Console]::Out.Write("$esc[0J")
     }
     catch {
         Write-Verbose "Console dashboard render skipped: $($_.Exception.Message)"
