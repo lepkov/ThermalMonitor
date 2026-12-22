@@ -470,11 +470,12 @@ function Initialize-ConsoleTrayUI {
 
         $esc = [char]27
         try {
+            [Console]::Out.Write("$esc[?1049h")
             [Console]::Clear()
             [Console]::Out.Write("$esc[?25l")
         }
         catch {
-            Write-Verbose "Console clear/cursor hide skipped: $($_.Exception.Message)"
+            Write-Verbose "Console alternate screen/cursor hide skipped: $($_.Exception.Message)"
         }
 
         $cyan = "$esc[96m"
@@ -983,10 +984,10 @@ function Close-ConsoleTrayUI {
     if ($UiState.ConsoleInteractive) {
         $esc = [char]27
         try {
-            [Console]::Out.Write("$esc[?25h")
+            [Console]::Out.Write("$esc[?25h$esc[?1049l")
         }
         catch {
-            Write-Verbose "Console cursor restore skipped: $($_.Exception.Message)"
+            Write-Verbose "Console cursor/screen restore skipped: $($_.Exception.Message)"
         }
     }
 }
