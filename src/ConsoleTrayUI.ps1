@@ -5,7 +5,7 @@ if (-not ('MonitorConfig' -as [type])) {
     . (Join-Path $PSScriptRoot 'Contracts.ps1')
 }
 
-$script:ThermalMonitorVersion = '0.3.0'
+$script:ThermalMonitorVersion = '0.4.0'
 
 function Get-ThermalMonitorVersion {
     <#
@@ -398,6 +398,96 @@ function Get-ThermalHealthSummary {
     }
 }
 
+function Test-ThermalMonitorAutostartEnabled {
+<#
+.SYNOPSIS
+Returns $true when the ThermalMonitor logon scheduled task is registered and enabled.
+#>
+[CmdletBinding()]
+[OutputType([bool])]
+param()
+
+try {
+$task = Get-ScheduledTask -TaskName 'ThermalMonitor' -ErrorAction SilentlyContinue
+if ($null -eq $task) {
+return $false
+}
+return ($task.State -ne 'Disabled')
+}
+catch {
+Write-Verbose "Unable to query ThermalMonitor autostart task: $($_.Exception.Message)"
+return $false
+}
+}
+
+function Invoke-ThermalMonitorAutostartChange {
+<#
+.SYNOPSIS
+Registers or unregisters the ThermalMonitor logon task, elevating via UAC when needed.
+#>
+[CmdletBinding()]
+[OutputType([psobject])]
+param(
+[Parameter(Mandatory)]
+[bool]$Enabled
+)
+
+$repoRoot = Split-Path $PSScriptRoot -Parent
+$scriptName = if ($Enabled) { 'Install-Task.ps1' } else { 'Uninstall-Task.ps1' }
+$scriptPath = Join-Path $repoRoot (Join-Path 'scripts' $scriptName)
+if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) {
+return [pscustomobject]@{
+Success = $false
+Enabled = (Test-ThermalMonitorAutostartEnabled)
+Message = "Autostart script not found: $scriptPath"
+}
+}
+
+$pwshExe = Join-Path $PSHOME 'pwsh.exe'
+if (-not (Test-Path -LiteralPath $pwshExe -PathType Leaf)) {
+$pwshExe = (Get-Command -Name 'pwsh' -ErrorAction Stop).Source
+}
+
+$argumentList = "-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`""
+$identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [System.Security.Principal.WindowsPrincipal]::new($identity)
+$isElevated = $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
+
+try {
+$startParams = @{
+FilePath = $pwshExe
+ArgumentList = $argumentList
+WindowStyle = 'Hidden'
+PassThru = $true
+Wait = $true
+}
+if (-not $isElevated) {
+$startParams['Verb'] = 'RunAs'
+}
+$process = Start-Process @startParams
+$nowEnabled = Test-ThermalMonitorAutostartEnabled
+if ($process.ExitCode -eq 0) {
+return [pscustomobject]@{
+Success = $true
+Enabled = $nowEnabled
+Message = if ($nowEnabled) { 'Autostart enabled (logon task).' } else { 'Autostart disabled.' }
+}
+}
+return [pscustomobject]@{
+Success = $false
+Enabled = $nowEnabled
+Message = "Autostart change failed (exit code $($process.ExitCode))."
+}
+}
+catch {
+return [pscustomobject]@{
+Success = $false
+Enabled = (Test-ThermalMonitorAutostartEnabled)
+Message = "Autostart change failed: $($_.Exception.Message)"
+}
+}
+}
+
 function Initialize-ConsoleTrayUI {
     <#
     .SYNOPSIS
@@ -434,6 +524,9 @@ function Initialize-ConsoleTrayUI {
         CurrentTrayLevel   = ''
         ExitRequested      = $false
         TestAlertRequested = $false
+        AutostartToggleRequested = $false
+        AutostartEnabled = Test-ThermalMonitorAutostartEnabled
+        AutostartMenuItem = $null
         LastEventSummary   = 'Monitoring active'
         ConsoleWindowHandle = [IntPtr]::Zero
         ConsoleVisible     = $false
@@ -557,6 +650,15 @@ function Initialize-ConsoleTrayUI {
                 }
             }.GetNewClosure())
             [void]$menu.Items.Add($openLogItem)
+
+            $autostartItem = [System.Windows.Forms.ToolStripMenuItem]::new()
+            $autostartItem.Text = if ($ui.AutostartEnabled) { 'Disable Autostart on logon' } else { 'Enable Autostart on logon' }
+            $autostartItemCopy = $autostartItem
+            $autostartItem.Add_Click({
+                $uiRef.AutostartToggleRequested = $true
+            }.GetNewClosure())
+            [void]$menu.Items.Add($autostartItem)
+            $ui.AutostartMenuItem = $autostartItemCopy
 
             if ($ui.ConsoleWindowHandle -ne [IntPtr]::Zero) {
                 $toggleText = if ($ui.ConsoleVisible) { 'Hide console window' } else { 'Show console window' }
@@ -928,6 +1030,9 @@ function Wait-ConsoleTrayInterval {
             return $false
         }
         if ($UiState.TestAlertRequested) {
+            return $true
+        }
+        if ($UiState.AutostartToggleRequested) {
             return $true
         }
         if ($UiState.TrayEnabled) {

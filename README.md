@@ -95,7 +95,9 @@ Use `-NoTray` with `-Mode Watch` if you are running in a headless or non-interac
 
 ### 4. Install auto-start
 
-Run an elevated PowerShell 7 prompt:
+From the tray menu, right-click the ThermalMonitor icon and toggle **Enable Autostart on logon** / **Disable Autostart on logon** (UAC may prompt once). The app registers or removes the same scheduled task automatically.
+
+Or run an elevated PowerShell 7 prompt:
 
 ```powershell
 pwsh -NoProfile -File .\scripts\Install-Task.ps1

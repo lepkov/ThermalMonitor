@@ -305,7 +305,27 @@ switch ($parsedMode) {
             Write-MonitorLog -Level 'INFO' -Message "ThermalMonitor v$($uiState.Version) Watch mode started (Host=$($config.HostLabel), PollInterval=$($config.PollIntervalSeconds)s)." -LogPath $logPath -Config $config -Secrets $secrets
 
             while (-not $uiState.ExitRequested) {
-                if ($uiState.TestAlertRequested) {
+                if ($uiState.AutostartToggleRequested) {
+$uiState.AutostartToggleRequested = $false
+$wantAutostart = -not [bool]$uiState.AutostartEnabled
+$autostartRes = Invoke-ThermalMonitorAutostartChange -Enabled $wantAutostart
+$uiState.AutostartEnabled = [bool]$autostartRes.Enabled
+if ($null -ne $uiState.AutostartMenuItem) {
+$uiState.AutostartMenuItem.Text = if ($uiState.AutostartEnabled) { 'Disable Autostart on logon' } else { 'Enable Autostart on logon' }
+}
+if ($autostartRes.Success) {
+$uiState.LastEventSummary = $autostartRes.Message
+Write-MonitorLog -Level 'INFO' -Message "Tray autostart toggle: $($autostartRes.Message)" -LogPath $logPath -Config $config -Secrets $secrets
+Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor' -Text $autostartRes.Message -IconType 'Info'
+}
+else {
+$uiState.LastEventSummary = $autostartRes.Message
+Write-MonitorLog -Level 'ERROR' -Message "Tray autostart toggle failed: $($autostartRes.Message)" -LogPath $logPath -Config $config -Secrets $secrets
+Show-TrayBalloon -UiState $uiState -Title 'ThermalMonitor — Error' -Text $autostartRes.Message -IconType 'Error'
+}
+}
+
+if ($uiState.TestAlertRequested) {
                     $uiState.TestAlertRequested = $false
                     $testRes = Send-TelegramTestAlert -Config $config -Secrets $secrets
                     if ($testRes.Success) {
