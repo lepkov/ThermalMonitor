@@ -897,6 +897,72 @@ function Add-PawnIoPchTemperatureReading {
     }
 }
 
+function Add-HwInfoVsbReading {
+    [CmdletBinding()]
+    [OutputType([void])]
+    param(
+        [Parameter(Mandatory)]
+        [MonitorConfig]$Config,
+
+        [Parameter(Mandatory)]
+        [datetimeoffset]$Timestamp,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[SensorReading]]$Readings,
+
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [System.Collections.Generic.List[string]]$Diagnostics
+    )
+
+    try {
+        $vsbKey = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\HWiNFO64\VSB')
+        if ($null -eq $vsbKey) {
+            return
+        }
+        try {
+            for ($i = 0; $i -lt 128; $i++) {
+                $sensorName = [string]$vsbKey.GetValue("Sensor$i")
+                if ([string]::IsNullOrWhiteSpace($sensorName)) {
+                    continue
+                }
+                $label = [string]$vsbKey.GetValue("Label$i")
+                $rawText = [string]$vsbKey.GetValue("ValueRaw$i")
+                if ([string]::IsNullOrWhiteSpace($rawText)) {
+                    $valueText = [string]$vsbKey.GetValue("Value$i")
+                    $rawText = ($valueText -replace '\s*[^\d,.\-+eE]+\s*$', '').Trim()
+                }
+                [double]$valueC = 0.0
+                if (-not [double]::TryParse($rawText, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$valueC)) {
+                    continue
+                }
+
+                $displayName = if ([string]::IsNullOrWhiteSpace($label)) { $sensorName } else { $label }
+                $hardwareId = "/hwinfo-vsb/$i"
+                [void](Add-ValidatedSensorReading `
+                    -HardwareName $sensorName `
+                    -HardwareIdentifier $hardwareId `
+                    -HardwareType 'Motherboard' `
+                    -SensorName $displayName `
+                    -SensorIdentifier "$hardwareId/temperature/$i" `
+                    -Category ([SensorCategory]::Other) `
+                    -ValueC $valueC `
+                    -Timestamp $Timestamp `
+                    -Source 'HWiNFO:VSB' `
+                    -Config $Config `
+                    -Readings $Readings)
+            }
+        }
+        finally {
+            $vsbKey.Dispose()
+        }
+    }
+    catch {
+        $Diagnostics.Add("HWiNFO VSB read failed: $($_.Exception.Message)")
+    }
+}
+
 function Add-AcpiThermalZoneReading {
     [CmdletBinding()]
     [OutputType([void])]
@@ -1193,15 +1259,29 @@ function Initialize-SensorProvider {
         try {
             $null = Initialize-PawnIoNativeType
             [ThermalMonitor.PawnIoNative]::EnsureLoaded($pawnDllPath)
-            $handle = [ThermalMonitor.PawnIoNative]::Open()
-            try {
-                $blob = [System.IO.File]::ReadAllBytes($pchBinPath)
-                [ThermalMonitor.PawnIoNative]::Load($handle, $blob)
-                $pawnIoPchHandle = $handle
+            $service = Get-Service -Name PawnIO -ErrorAction SilentlyContinue
+            if ($null -eq $service) {
+                $initDiagnostics.Add('PawnIO IntelPCHThermal unavailable: PawnIO service is not installed.')
             }
-            catch {
-                [ThermalMonitor.PawnIoNative]::Close($handle)
-                throw
+            elseif ($service.Status -ne [System.ServiceProcess.ServiceControllerStatus]::Running) {
+                $initDiagnostics.Add("PawnIO IntelPCHThermal unavailable: PawnIO service status is $($service.Status).")
+            }
+            else {
+                $handle = [ThermalMonitor.PawnIoNative]::Open()
+                try {
+                    $blob = [System.IO.File]::ReadAllBytes($pchBinPath)
+                    [ThermalMonitor.PawnIoNative]::Load($handle, $blob)
+                    $pawnIoPchHandle = $handle
+                }
+                catch {
+                    [ThermalMonitor.PawnIoNative]::Close($handle)
+                    if ($_.Exception.InnerException -is [System.Runtime.InteropServices.COMException] -and $_.Exception.InnerException.HResult -eq -2147024463) {
+                        $initDiagnostics.Add('PawnIO IntelPCHThermal unsupported on this host: no supported Intel LPC/eSPI or PCH thermal PCI device was found (0x800701B1).')
+                    }
+                    else {
+                        throw
+                    }
+                }
             }
         }
         catch {
@@ -1319,6 +1399,7 @@ function Read-TemperatureSensorBatch {
     }
 
     Add-PawnIoPchTemperatureReading -Provider $Provider -Config $Config -Timestamp $now -Readings $readings -Diagnostics $diagnostics
+    Add-HwInfoVsbReading -Config $Config -Timestamp $now -Readings $readings -Diagnostics $diagnostics
     Add-AcpiThermalZoneReading -Provider $Provider -Config $Config -Timestamp $now -Readings $readings -Diagnostics $diagnostics
     Add-MsiEcReading -Provider $Provider -Config $Config -Timestamp $now -Readings $readings -Diagnostics $diagnostics
 

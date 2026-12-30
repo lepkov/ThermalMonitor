@@ -100,6 +100,10 @@
             "type": "integer",
             "minimum": 0
           },
+          "repeatCount": {
+            "type": "integer",
+            "minimum": 0
+          },
           "cooldownUntil": {
             "type": [
               "string",

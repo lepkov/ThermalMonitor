@@ -25,3 +25,6 @@ MVP-BRIEF.md
 quickstart.md
 REQUIREMENTS.md
 docs/
+
+# Host-specific overrides (per machine)
+config/*.local.json

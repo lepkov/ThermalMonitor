@@ -218,7 +218,7 @@ function Hide-ConsoleWindow {
 function Initialize-TrayStatusIcon {
     <#
     .SYNOPSIS
-        Generates an in-memory 32x32 System.Drawing.Icon colored for Green, Yellow, or Red health status.
+        Generates an in-memory 32x32 System.Drawing.Icon with TM text colored for Green, Yellow, or Red health status.
     #>
     [CmdletBinding()]
     [OutputType([hashtable])]
@@ -248,46 +248,44 @@ namespace ThermalMonitor {
         'Yellow' { [System.Drawing.Color]::FromArgb(255, 250, 204, 21) }
         default  { [System.Drawing.Color]::FromArgb(255, 34, 197, 94) }
     }
-    $ringColor = switch ($Level) {
-        'Red'    { [System.Drawing.Color]::FromArgb(255, 254, 202, 202) }
-        'Yellow' { [System.Drawing.Color]::FromArgb(255, 254, 240, 138) }
-        default  { [System.Drawing.Color]::FromArgb(255, 187, 247, 208) }
-    }
+ $bmp = [System.Drawing.Bitmap]::new(32, 32, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+ $g = [System.Drawing.Graphics]::FromImage($bmp)
+ try {
+ $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+ $g.Clear([System.Drawing.Color]::Transparent)
 
-    $bmp = [System.Drawing.Bitmap]::new(32, 32, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    try {
-        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-        $g.Clear([System.Drawing.Color]::Transparent)
+ $family = [System.Drawing.FontFamily]::new('Arial')
+ $textPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
+ $statusBrush = [System.Drawing.SolidBrush]::new($fillColor)
+ $matrix = $null
+ try {
+ $textPath.AddString('TM', $family, 1, 22.0, [System.Drawing.PointF]::new(0, 0), [System.Drawing.StringFormat]::GenericTypographic)
+ $bounds = $textPath.GetBounds()
+ $scale = [Math]::Min(27.0 / [Math]::Max(1.0, $bounds.Width), 25.0 / [Math]::Max(1.0, $bounds.Height))
+ $matrix = [System.Drawing.Drawing2D.Matrix]::new()
+ $matrix.Translate([single]((32.0 - $bounds.Width * $scale) / 2.0 - $bounds.X * $scale), [single]((32.0 - $bounds.Height * $scale) / 2.0 - $bounds.Y * $scale))
+ $matrix.Scale([single]$scale, [single]$scale, [System.Drawing.Drawing2D.MatrixOrder]::Prepend)
+ $textPath.Transform($matrix)
+ $g.FillPath($statusBrush, $textPath)
+ }
+ finally {
+ $statusBrush.Dispose()
+ if ($null -ne $matrix) { $matrix.Dispose() }
+ $textPath.Dispose()
+ $family.Dispose()
+ }
 
-        $bgBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(255, 18, 24, 38))
-        $borderPen = [System.Drawing.Pen]::new($ringColor, 2.2)
-        $statusBrush = [System.Drawing.SolidBrush]::new($fillColor)
-        $highlightBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(220, 255, 255, 255))
-        try {
-            $g.FillEllipse($bgBrush, 1, 1, 29, 29)
-            $g.DrawEllipse($borderPen, 2, 2, 27, 27)
-            $g.FillEllipse($statusBrush, 6, 6, 19, 19)
-            $g.FillEllipse($highlightBrush, 10, 9, 5, 5)
-        }
-        finally {
-            $bgBrush.Dispose()
-            $borderPen.Dispose()
-            $statusBrush.Dispose()
-            $highlightBrush.Dispose()
-        }
-
-        $hIcon = $bmp.GetHicon()
-        $icon = [System.Drawing.Icon]::FromHandle($hIcon)
-        return @{
-            Icon   = $icon
-            Handle = $hIcon
-        }
-    }
-    finally {
-        $g.Dispose()
-        $bmp.Dispose()
-    }
+ $hIcon = $bmp.GetHicon()
+ $icon = [System.Drawing.Icon]::FromHandle($hIcon)
+ return @{
+ Icon = $icon
+ Handle = $hIcon
+ }
+ }
+ finally {
+ $g.Dispose()
+ $bmp.Dispose()
+ }
 }
 
 function Get-ThermalHealthSummary {

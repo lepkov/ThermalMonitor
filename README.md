@@ -76,7 +76,21 @@ Edit [`config/monitor.config.json`](config/monitor.config.json):
 - `pollIntervalSeconds` — how often sensors are polled (default `5`).
 - `thresholds` — per-category alert and recovery temperatures.
 - `recoveryConsecutivePolls` — consecutive cool readings required before a recovery notice.
-- `repeatIntervalSeconds`, `escalationStepC`, `escalationCooldownSeconds` — anti-spam and escalation behavior.
+- `repeatIntervalSeconds`, `repeatBackoffFactor`, `maxRepeatIntervalSeconds`, `escalationStepC`, `escalationCooldownSeconds` — anti-spam, repeat backoff and escalation behavior.
+
+For per-host settings without touching the committed config, create `config/monitor.local.json` next to `config/monitor.config.json` (ignored by Git via `config/*.local.json`). Its top-level keys override the base config; everything else is inherited. This is the recommended way to deploy the same repo on multiple hosts:
+
+```json
+{
+  "hostLabel": "ELITEBOOK-840-G8",
+  "excludeSensorPatterns": ["Distance to TjMax", "Resolution", "Warning Temperature", "Critical Temperature"],
+  "sensorOverrides": [
+    { "identifierPattern": "^/nvme/[^|]*\\|/nvme/[^|]*/temperature/(10|11)$", "disabled": true }
+  ]
+}
+```
+
+Only `hostLabel` is required for a new host; thresholds, thresholds overrides and sensor overrides can be added per machine. `Import-MonitorConfig` loads `config/<name>.local.json` automatically when present.
 
 ### 3. Run it
 
@@ -121,7 +135,7 @@ pwsh -NoProfile -File .\scripts\Uninstall-Task.ps1
 
 1. A sensor crossing its alert threshold enters `Alerting` and is added to the current batch.
 2. Sensors from the same poll are grouped into one message and sorted hottest-first.
-3. While the temperature remains elevated, repeats are rate-limited by `repeatIntervalSeconds`; a further jump of `escalationStepC` can trigger an earlier notice after `escalationCooldownSeconds`.
+3. While the temperature remains elevated, repeats are rate-limited by `repeatIntervalSeconds` and multiply by `repeatBackoffFactor` after each repeat (capped at `maxRepeatIntervalSeconds`); a further jump of `escalationStepC` can trigger an earlier notice after `escalationCooldownSeconds`.
 4. When a sensor stays at or below its recovery threshold for `recoveryConsecutivePolls` polls, a recovery message is sent.
 5. Failed Telegram deliveries are retried with backoff, and the cooldown is recorded so a temporarily missed alert is not silently lost.
 

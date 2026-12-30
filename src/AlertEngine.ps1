@@ -261,6 +261,7 @@ function ConvertTo-SensorStateFromJson {
         'lastNotifiedPeakC',
         'lastValueC',
         'recoveryStreak',
+        'repeatCount',
         'cooldownUntil'
     )
     Test-AllowedJsonProperty -Object $RawSensor -AllowedProperties $allowedProps -Context $context
@@ -283,6 +284,12 @@ function ConvertTo-SensorStateFromJson {
     $state.LastNotifiedPeakC = ConvertTo-StrictDouble -Value (Get-RequiredJsonPropertyValue -Object $RawSensor -PropertyName 'lastNotifiedPeakC' -Context $context) -FieldName "$context.lastNotifiedPeakC"
     $state.LastValueC = ConvertTo-StrictDouble -Value (Get-RequiredJsonPropertyValue -Object $RawSensor -PropertyName 'lastValueC' -Context $context) -FieldName "$context.lastValueC"
     $state.RecoveryStreak = ConvertTo-StrictNonNegativeInt -Value (Get-RequiredJsonPropertyValue -Object $RawSensor -PropertyName 'recoveryStreak' -Context $context) -FieldName "$context.recoveryStreak"
+    $state.RepeatCount = if ($null -ne $RawSensor.PSObject.Properties['repeatCount']) {
+        ConvertTo-StrictNonNegativeInt -Value $RawSensor.repeatCount -FieldName "$context.repeatCount"
+    }
+    else {
+        0
+    }
     $state.CooldownUntil = ConvertTo-NullableStrictDateTimeOffset -Object $RawSensor -PropertyName 'cooldownUntil' -Context $context
 
     return $state
@@ -575,6 +582,7 @@ function Export-AlertEngineState {
                 lastNotifiedPeakC  = [double]$sensor.LastNotifiedPeakC
                 lastValueC         = [double]$sensor.LastValueC
                 recoveryStreak     = [int]$sensor.RecoveryStreak
+                repeatCount        = [int]$sensor.RepeatCount
                 cooldownUntil      = if ($null -ne $sensor.CooldownUntil) { Format-Iso8601Utc -Value ([datetimeoffset]$sensor.CooldownUntil) } else { $null }
             }
         }
@@ -679,6 +687,7 @@ function Invoke-AlertEvaluation {
             $sensorState.LastNotifiedPeakC = $reading.ValueC
             $sensorState.LastValueC = $reading.ValueC
             $sensorState.RecoveryStreak = 0
+            $sensorState.RepeatCount = 0
             $sensorState.CooldownUntil = $null
             $State.Sensors[$reading.SensorKey] = $sensorState
             $stateChanged = $true
@@ -703,6 +712,7 @@ function Invoke-AlertEvaluation {
                     $sensorState.Phase = [SensorAlertPhase]::Alerting
                     $sensorState.AlertStartedAt = $Now
                     $sensorState.LastAlertAt = $Now
+                    $sensorState.RepeatCount = 0
                     $sensorState.PeakTempC = $reading.ValueC
                     $sensorState.LastNotifiedPeakC = $reading.ValueC
                     $sensorState.RecoveryStreak = 0
@@ -743,7 +753,10 @@ function Invoke-AlertEvaluation {
                     else {
                         [double]$elapsedSeconds = ($Now - [datetimeoffset]$sensorState.LastAlertAt).TotalSeconds
                         [double]$tempDelta = $reading.ValueC - $sensorState.LastNotifiedPeakC
-                        if ($elapsedSeconds -ge $Config.RepeatIntervalSeconds) {
+                        [double]$effectiveRepeatSeconds = [double][math]::Min(
+                            [double]$Config.MaxRepeatIntervalSeconds,
+                            [double]$Config.RepeatIntervalSeconds * [math]::Pow([double]$Config.RepeatBackoffFactor, [double][math]::Max(0, $sensorState.RepeatCount - 1)))
+                        if ($elapsedSeconds -ge $effectiveRepeatSeconds) {
                             $shouldRepeat = $true
                         }
                         elseif (($tempDelta -ge $Config.EscalationStepC) -and ($elapsedSeconds -ge $Config.EscalationCooldownSeconds)) {
@@ -755,6 +768,7 @@ function Invoke-AlertEvaluation {
                         $duration = Get-AlertDuration -AlertStartedAt $sensorState.AlertStartedAt -Now $Now
                         $sensorState.LastAlertAt = $Now
                         $sensorState.LastNotifiedPeakC = $reading.ValueC
+                        $sensorState.RepeatCount++
                         $sensorState.CooldownUntil = $null
                         $stateChanged = $true
 
@@ -794,9 +808,10 @@ function Invoke-AlertEvaluation {
                     $sensorState.AlertStartedAt = $null
                     $sensorState.LastAlertAt = $null
                     $sensorState.RecoveryStreak = 0
-                    $sensorState.CooldownUntil = $null
+                    $sensorState.RepeatCount = 0
                     $sensorState.PeakTempC = $reading.ValueC
                     $sensorState.LastNotifiedPeakC = $reading.ValueC
+                    $sensorState.CooldownUntil = $Now.AddSeconds($Config.RepeatIntervalSeconds)
                 }
             }
         }

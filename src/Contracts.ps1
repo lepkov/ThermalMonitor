@@ -81,6 +81,8 @@ class MonitorConfig {
     [int]$RecoveryConsecutivePolls
     [double]$EscalationStepC
     [int]$EscalationCooldownSeconds
+    [int]$RepeatBackoffFactor
+    [int]$MaxRepeatIntervalSeconds
     [double]$MinValidTempC
     [double]$MaxValidTempC
     [string]$StatePath
@@ -105,6 +107,7 @@ class SensorState {
     [double]$LastNotifiedPeakC
     [double]$LastValueC
     [int]$RecoveryStreak
+    [int]$RepeatCount
     [Nullable[datetimeoffset]]$CooldownUntil
 }
 
@@ -219,6 +222,22 @@ function Import-MonitorConfig {
     $rawJson = Get-Content -LiteralPath $Path -Raw -Encoding utf8
     $raw = $rawJson | ConvertFrom-Json -ErrorAction Stop
 
+    # Optional host-specific overrides: config/<name>.local.json merges on top of the committed config.
+    $dir = [System.IO.Path]::GetDirectoryName($Path)
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($Path) -replace '\.config$', ''
+    $localPath = Join-Path $dir ($baseName + '.local.json')
+    if (Test-Path -LiteralPath $localPath -PathType Leaf) {
+        $localRaw = Get-Content -LiteralPath $localPath -Raw -Encoding utf8 | ConvertFrom-Json -ErrorAction Stop
+        foreach ($prop in $localRaw.PSObject.Properties) {
+            if ($null -ne $raw.PSObject.Properties[$prop.Name]) {
+                $raw.($prop.Name) = $prop.Value
+            }
+            else {
+                $raw | Add-Member -NotePropertyName $prop.Name -NotePropertyValue $prop.Value -Force
+            }
+        }
+    }
+
     if ([string]::IsNullOrWhiteSpace($raw.hostLabel)) {
         throw [System.ArgumentException]::new('Config hostLabel must be a non-empty string.')
     }
@@ -302,6 +321,16 @@ function Import-MonitorConfig {
     $cfg.RecoveryConsecutivePolls = $recoveryPolls
     $cfg.EscalationStepC = [double]$raw.escalationStepC
     $cfg.EscalationCooldownSeconds = [int]$raw.escalationCooldownSeconds
+    $backoffFactor = if ($null -ne $raw.repeatBackoffFactor) { [int]$raw.repeatBackoffFactor } else { 2 }
+    if ($backoffFactor -lt 1) {
+        throw [System.ArgumentException]::new('Config repeatBackoffFactor must be >= 1.')
+    }
+    $maxRepeat = if ($null -ne $raw.maxRepeatIntervalSeconds) { [int]$raw.maxRepeatIntervalSeconds } else { 3600 }
+    if ($maxRepeat -lt $repeatInterval) {
+        throw [System.ArgumentException]::new('Config maxRepeatIntervalSeconds must be >= repeatIntervalSeconds.')
+    }
+    $cfg.RepeatBackoffFactor = $backoffFactor
+    $cfg.MaxRepeatIntervalSeconds = $maxRepeat
     $cfg.MinValidTempC = $minTemp
     $cfg.MaxValidTempC = $maxTemp
     $cfg.StatePath = [string]$raw.statePath
